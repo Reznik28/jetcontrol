@@ -1,6 +1,6 @@
 'use strict';
 /* JetControl móvil: guarda la app para abrir sin conexión y muestra los avisos push. Los datos siempre vienen de la nube. */
-const CACHE = 'jetcontrol-movil-1.0.0';
+const CACHE = 'jetcontrol-movil-1.0.1';
 const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'config.js', 'supabase.js', 'qr.js', 'escritorio.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {

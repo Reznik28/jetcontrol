@@ -4,7 +4,7 @@
  * Usa la misma nube que la app de escritorio. Lo que cada usuario ve u opera lo decide la base (RLS);
  * las órdenes pasan por la placa de la planta, igual que desde el computador.
  */
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 const CFG = window.JETCONTROL || {};
 const sb = window.supabase.createClient(CFG.url, CFG.anonKey, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'jetcontrol-movil-auth' },
@@ -455,6 +455,8 @@ function viewDetail() {
   // acciones (solo personal propio, con la planta en línea y la operación remota habilitada en la placa)
   const why = !canOperate() ? '' : !plantOnline(p) ? 'La planta no está conectada' : !on ? 'La impresora no responde en la planta' : !p.remote_control_allowed ? 'La operación remota está deshabilitada en la placa de la planta' : '';
   const dis = why ? 'disabled' : '';
+  const asleep = !why && l.state === 1; // apagado (standby): solo se puede encender
+  const disAwake = dis || (asleep ? 'disabled' : '');
   const busy = S.busy[x.id];
   const main = l.state === 1 ? `<button class="btn go" ${dis} data-act="cmd" data-id="${x.id}" data-cmd="power_on">${I.power}Encender</button>`
     : l.alarm ? `<button class="btn primary" ${dis} data-act="cmd" data-id="${x.id}" data-cmd="quit_errors">${I.check}Confirmar errores</button>`
@@ -463,14 +465,14 @@ function viewDetail() {
   const actions = canOperate() ? `
     <div class="actions">${main.replace('class="btn ', 'class="btn wide ')}</div>
     <div class="quick">
-      ${l.state === 4 || l.state === 1 ? `<button class="qa" ${dis || (l.state === 1 ? 'disabled' : '')} data-act="cmd" data-id="${x.id}" data-cmd="nozzle_open">${I.open}<span>Abrir boquilla</span></button>`
+      ${l.state === 4 || l.state === 1 ? `<button class="qa" ${disAwake} data-act="cmd" data-id="${x.id}" data-cmd="nozzle_open">${I.open}<span>Abrir boquilla</span></button>`
         : `<button class="qa" ${dis} data-act="cmd" data-id="${x.id}" data-cmd="nozzle_close">${I.close}<span>Cerrar boquilla</span></button>`}
-      <button class="qa" ${dis} data-act="jobs" data-id="${x.id}">${I.folder}<span>Mensaje</span></button>
-      <button class="qa" ${dis} data-act="text" data-id="${x.id}">${I.text}<span>Texto externo</span></button>
-      <button class="qa" ${dis} data-act="more" data-id="${x.id}">${I.more}<span>Más</span></button>
+      <button class="qa" ${disAwake} data-act="jobs" data-id="${x.id}">${I.folder}<span>Mensaje</span></button>
+      <button class="qa" ${disAwake} data-act="text" data-id="${x.id}">${I.text}<span>Texto externo</span></button>
+      <button class="qa" ${disAwake} data-act="more" data-id="${x.id}">${I.more}<span>Más</span></button>
     </div>
     ${busy ? `<div class="busy" role="status">${esc(busy)}</div>` : ''}
-    ${why ? `<div class="why">${I.lock}<span>${esc(why)}</span></div>` : ''}` : '';
+    ${why ? `<div class="why">${I.lock}<span>${esc(why)}</span></div>` : asleep ? `<div class="why">${I.power}<span>El equipo está apagado (standby): enciéndalo para usar las demás acciones.</span></div>` : ''}` : '';
 
   // producción por día
   let prodHtml = '';
