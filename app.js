@@ -4,7 +4,7 @@
  * Usa la misma nube que la app de escritorio. Lo que cada usuario ve u opera lo decide la base (RLS);
  * las órdenes pasan por la placa de la planta, igual que desde el computador.
  */
-const VERSION = '1.0.1';
+const VERSION = '1.1.0';
 const CFG = window.JETCONTROL || {};
 const sb = window.supabase.createClient(CFG.url, CFG.anonKey, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'jetcontrol-movil-auth' },
@@ -107,7 +107,18 @@ function errTimeText(code, forecast) {
 const plantOnline = (p) => !!p?.last_seen && Date.now() - Date.parse(p.last_seen) < ONLINE_MS;
 const liveFresh = (l) => !!l?.updated_at && Date.now() - Date.parse(l.updated_at) < ONLINE_MS;
 const isStaff = () => ['admin', 'tecnico'].includes(S.me?.role);
-const canOperate = isStaff;
+/* Planes: los hace cumplir la nube; aquí solo se muestran. Personal propio: todo. Cliente: según el plan de su cliente. */
+const PLAN_NAME = { interno: 'Interno', basico: 'Básico', avanzado: 'Avanzado', pro: 'Pro' };
+const canOperate = (p) => isStaff() || (S.me?.role === 'cliente' && !!p?.plan?.orders);
+const planLive = (p) => isStaff() || !p?.plan || !!p.plan.live;
+const ALERT_KIND = { error: 'Error', warning: 'Advertencia', printer_offline: 'Impresora desconectada', plant_offline: 'Planta sin conexión' };
+function planBanner(p) {
+  const pl = p.plan;
+  if (!pl || isStaff()) return '';
+  if (pl.status === 'gracia') return `<div class="banner">${I.bell}<span>El plan venció el ${esc(fmtD(pl.valid_until))}. Durante 15 días sigue recibiendo los avisos; para renovarlo, contacte a su servicio técnico.</span></div>`;
+  if (pl.status === 'suspendido') return `<div class="banner err">${I.lock}<span>El plan está suspendido: no se envían avisos. Sus datos se conservan. Contacte a su servicio técnico para reactivarlo.</span></div>`;
+  return '';
+}
 function signal(p, x) {
   const l = x.live;
   if (!plantOnline(p) || !l?.connected || !liveFresh(l)) return 'off';
@@ -203,8 +214,16 @@ async function loadFleet() {
   const by = (arr) => new Map((arr || []).map((x) => [x.printer_id, x]));
   const L = by(live.data); const F = by(forecast.data); const T = by(tech.data); const V = by(preview.data);
   const C = new Map((clients.data || []).map((c) => [c.id, c.name]));
+  // plan de cada cliente (nube anterior a los planes: sin my_plans, todo como antes)
+  const plans = await sb.rpc('my_plans').then((r) => (r.error ? [] : r.data || []), () => []);
+  const PL = new Map(plans.map((x) => [x.client_id, x]));
+  // cliente sin estado en vivo (Básico, vencido o suspendido): sus últimos avisos
+  const needAlerts = !staff && plants.data.some((p) => PL.get(p.client_id) && !PL.get(p.client_id).live);
+  const alerts = needAlerts
+    ? await sb.from('alerts').select('id,plant_id,printer_id,kind,started_at,resolved_at,detail').order('started_at', { ascending: false }).limit(100).then((r) => (r.error ? [] : r.data), () => [])
+    : [];
   S.fleet = plants.data.map((p) => ({
-    ...p, client: C.get(p.client_id) || '',
+    ...p, client: C.get(p.client_id) || '', plan: PL.get(p.client_id) || null, alerts: alerts.filter((a) => a.plant_id === p.id),
     printers: printers.data.filter((x) => x.plant_id === p.id).map((x) => ({ ...x, live: L.get(x.id) || null, forecast: F.get(x.id) || null, tech: T.get(x.id) || null, preview: V.get(x.id) || null })),
   }));
   S.loadedAt = Date.now();
@@ -222,7 +241,7 @@ async function loadDetail(id = S.sel) {
       sb.from('production_hourly').select('hour,prints').eq('printer_id', id).gte('hour', since).order('hour').limit(5000),
       staff ? sb.from('printer_errors').select('ts,code,severity,source').eq('printer_id', id).gte('ts', since).order('ts', { ascending: false }).limit(60) : empty,
       staff ? sb.from('error_notes').select('code,text') : empty,
-      staff ? sb.from('commands').select('id,command,args,status,result,created_at,requested_by,requested_name').eq('printer_id', id).order('created_at', { ascending: false }).limit(12) : empty,
+      staff || canOperate(find(id).p) ? sb.from('commands').select('id,command,args,status,result,created_at,requested_by,requested_name').eq('printer_id', id).order('created_at', { ascending: false }).limit(12) : empty,
     ]);
     for (const r of [prod, errors, notes, cmds]) if (r.error) throw r.error;
     if (S.sel !== id || S.days !== days) return;
@@ -299,7 +318,15 @@ function subscribe() {
 async function unsubscribe() { if (channel) { try { await sb.removeChannel(channel); } catch { /* */ } channel = null; } }
 
 /* ------------------------------------------------------------------ pantallas */
-function allPrinters() { return (S.fleet || []).flatMap((p) => p.printers.map((x) => ({ p, x, sig: signal(p, x) }))); }
+/** Impresoras con estado en vivo (las de un plan solo con avisos no cuentan en los resúmenes). */
+function allPrinters() { return (S.fleet || []).filter(planLive).flatMap((p) => p.printers.map((x) => ({ p, x, sig: signal(p, x) }))); }
+
+/** Planta de un cliente sin estado en vivo: sus equipos, sin abrir el detalle. */
+function alertsOnlyList(p) {
+  return `<div class="rows">${p.printers.map((x) => `<div class="row"><span class="k">${esc(x.name)}<small>${esc([x.line, x.model].filter(Boolean).join(' · ') || 'Equipo vigilado')}</small></span><span class="tag plain">Avisos</span></div>`).join('')
+    || '<div class="row"><span class="k">La placa todavía no informó impresoras</span></div>'}</div>
+    ${p.plan?.status === 'activo' ? `<p class="subtitle" style="margin:6px 4px 0;font-size:13px">Plan ${esc(PLAN_NAME[p.plan.plan] || '')}: recibe los avisos de fallas. El estado en vivo, la tinta, la producción y las órdenes están en el plan Avanzado.</p>` : ''}`;
+}
 
 function renderLogin(err = '') {
   $('#tabs').classList.add('hidden');
@@ -354,11 +381,17 @@ function viewEquipos() {
   const f = S.filter;
   const match = (r) => !f || r.sig === f || (f === 'run' && r.sig === 'ready');
   const plants = (S.fleet || []).map((p) => {
+    if (!planLive(p)) {
+      if (f) return '';
+      return `<div class="plant-head"><div class="grow"><h2>${esc(p.name)}</h2><div class="meta">${esc([p.client, p.location].filter(Boolean).join(' · '))}</div></div>
+        <span class="chip plain">Plan ${esc(PLAN_NAME[p.plan?.plan] || '')}</span></div>${planBanner(p)}${alertsOnlyList(p)}`;
+    }
     const list = p.printers.map((x) => ({ p, x, sig: signal(p, x) })).filter(match);
     if (!list.length && f) return '';
     const on = plantOnline(p);
     return `<div class="plant-head"><div class="grow"><h2>${esc(p.name)}</h2><div class="meta">${esc([p.client, p.location].filter(Boolean).join(' · '))}</div></div>
         <span class="chip ${on ? 'ok' : 'bad'}">${on ? 'En línea' : 'Sin conexión'}</span></div>
+      ${planBanner(p)}
       ${list.length ? `<div class="list">${list.map(unitRow).join('')}</div>` : '<div class="list"><div class="empty">La placa todavía no informó impresoras.</div></div>'}
       ${!on && p.last_seen ? `<p class="subtitle" style="margin:6px 4px 0;font-size:13px">Último dato ${esc(fmtT(p.last_seen))}</p>` : ''}`;
   }).join('');
@@ -389,6 +422,9 @@ function viewAlertas() {
       ${recent == null ? '<div class="skel"></div>' : recent.length ? `<div class="rows">${recent.slice(0, 40).map((e) => `<button class="row err-row" data-act="open" data-id="${e.printer_id}">
           <span class="code">${esc(e.code)}</span><span class="k">${esc(names.get(e.printer_id) || 'Equipo')} <small>${esc(fmtT(e.ts))} · ${e.severity === 'warning' ? 'Advertencia' : e.severity === 'message' ? 'Mensaje' : 'Error'}${e.source ? ` · ${esc(e.source)}` : ''}</small>${errText(e.code) ? `<div class="desc">${esc(errText(e.code).split('\n')[0])}</div>` : ''}</span>${I.chev}</button>`).join('')}</div>`
         : '<div class="rows"><div class="row"><span class="k">Sin errores registrados en las últimas 24 horas</span></div></div>'}` : ''}
+    ${(S.fleet || []).filter((p) => !planLive(p)).map((p) => { const nm = new Map(p.printers.map((x) => [x.id, x.name])); return `<div class="section-title">Avisos · ${esc(p.name)}</div>
+      ${(p.alerts || []).length ? `<div class="rows">${p.alerts.slice(0, 40).map((a) => { const code = a.detail?.code; return `<div class="row"><span class="k">${esc(a.printer_id ? nm.get(a.printer_id) || 'Equipo' : 'Toda la planta')} · ${esc(ALERT_KIND[a.kind] || a.kind)}${code != null ? ` ${esc(code)}` : ''}<small>${esc(fmtT(a.started_at))}${a.resolved_at ? ` · resuelto ${esc(fmtT(a.resolved_at))}` : ''}</small>${code != null && errText(code) ? `<div class="desc">${esc(errText(code).split('\n')[0])}</div>` : ''}</span><span class="tag ${a.resolved_at ? 'ok' : 'err'}">${a.resolved_at ? 'Resuelto' : 'Activo'}</span></div>`; }).join('')}</div>`
+        : `<div class="rows"><div class="row"><span class="k">Sin avisos en los últimos ${fmtN(p.plan?.alert_days || 30)} días</span></div></div>`}`; }).join('')}
   </div>`;
 }
 
@@ -424,6 +460,8 @@ function viewCuenta() {
     <div class="rows">
       <div class="row"><span class="k"><b>${esc(me.full_name || me.email || '')}</b><small>${esc(me.email || '')}</small></span><span class="tag plain">${esc(ROLE_TEXT[me.role] || me.role || '')}</span></div>
     </div>
+    ${me.role === 'cliente' ? (() => { const seen = new Map(); for (const p of S.fleet || []) if (p.plan) seen.set(p.plan.client_id, p.plan); return seen.size ? `<div class="section-title">Plan</div>
+    <div class="rows">${[...seen.values()].map((pl) => `<div class="row"><span class="k">${esc(pl.client)}<small>${pl.status === 'suspendido' ? 'Suspendido' : pl.status === 'gracia' ? `Venció el ${esc(fmtD(pl.valid_until))}` : pl.valid_until ? `Vigente hasta el ${esc(fmtD(pl.valid_until))}` : 'Sin vencimiento'}</small></span><span class="tag ${pl.status === 'activo' ? 'ok' : pl.status === 'gracia' ? 'warn' : 'err'}">${esc(PLAN_NAME[pl.plan] || pl.plan)}</span></div>`).join('')}</div>` : ''; })() : ''}
     <div class="section-title">Avisos al teléfono</div>
     <div class="rows">
       <button class="row" data-act="push" ${CFG.vapidPublicKey ? '' : 'disabled'}><span class="k">Alarmas y desconexiones<small>${esc(pushText)}</small></span>${CFG.vapidPublicKey ? I.chev : ''}</button>
@@ -453,7 +491,7 @@ function viewDetail() {
   const staff = isStaff();
 
   // acciones (solo personal propio, con la planta en línea y la operación remota habilitada en la placa)
-  const why = !canOperate() ? '' : !plantOnline(p) ? 'La planta no está conectada' : !on ? 'La impresora no responde en la planta' : !p.remote_control_allowed ? 'La operación remota está deshabilitada en la placa de la planta' : '';
+  const why = !canOperate(p) ? '' : !plantOnline(p) ? 'La planta no está conectada' : !on ? 'La impresora no responde en la planta' : !p.remote_control_allowed ? 'La operación remota está deshabilitada en la placa de la planta' : '';
   const dis = why ? 'disabled' : '';
   const asleep = !why && l.state === 1; // apagado (standby): solo se puede encender
   const disAwake = dis || (asleep ? 'disabled' : '');
@@ -462,7 +500,7 @@ function viewDetail() {
     : l.alarm ? `<button class="btn primary" ${dis} data-act="cmd" data-id="${x.id}" data-cmd="quit_errors">${I.check}Confirmar errores</button>`
       : l.printing ? `<button class="btn stop" ${dis} data-act="cmd" data-id="${x.id}" data-cmd="stop">${I.stop}Parar</button>`
         : `<button class="btn go" ${why || l.state !== 5 ? 'disabled' : ''} data-act="cmd" data-id="${x.id}" data-cmd="start">${I.play}Imprimir</button>`;
-  const actions = canOperate() ? `
+  const actions = canOperate(p) ? `
     <div class="actions">${main.replace('class="btn ', 'class="btn wide ')}</div>
     <div class="quick">
       ${l.state === 4 || l.state === 1 ? `<button class="qa" ${disAwake} data-act="cmd" data-id="${x.id}" data-cmd="nozzle_open">${I.open}<span>Abrir boquilla</span></button>`
@@ -537,6 +575,9 @@ function viewDetail() {
     <div class="section-title">Órdenes remotas</div>
     ${!d ? '<div class="skel"></div>' : d.commands.length ? `<div class="rows">${d.commands.map((c) => { const [cls, txt] = STATUS[c.status] || ['plain', c.status]; return `<div class="row"><span class="k">${esc(CMD_TEXT[c.command] || c.command)}<small>${esc(fmtT(c.created_at))}${c.requested_name ? ` · ${esc(c.requested_name)}` : ''}${c.result?.error ? ` · ${esc(c.result.error)}` : ''}</small></span><span class="tag ${cls}">${txt}</span></div>`; }).join('')}</div>`
       : '<div class="rows"><div class="row"><span class="k">Todavía no se enviaron órdenes a esta impresora</span></div></div>'}` : ''}
+    ${!staff && canOperate(p) ? `<div class="section-title">Sus órdenes a distancia</div>
+    ${!d ? '<div class="skel"></div>' : d.commands.length ? `<div class="rows">${d.commands.map((c) => { const [cls, txt] = STATUS[c.status] || ['plain', c.status]; return `<div class="row"><span class="k">${esc(CMD_TEXT[c.command] || c.command)}<small>${esc(fmtT(c.created_at))}${c.result?.error ? ` · ${esc(c.result.error)}` : ''}</small></span><span class="tag ${cls}">${txt}</span></div>`; }).join('')}</div>`
+      : '<div class="rows"><div class="row"><span class="k">Todavía no envía órdenes a esta impresora</span></div></div>'}` : ''}
   </div>`;
 }
 
