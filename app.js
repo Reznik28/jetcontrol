@@ -1,10 +1,10 @@
 'use strict';
 /*
- * JetControl móvil: ver y operar las plantas desde el iPhone.
+ * 1L Connect móvil: ver y operar las plantas desde el iPhone.
  * Usa la misma nube que la app de escritorio. Lo que cada usuario ve u opera lo decide la base (RLS);
  * las órdenes pasan por la placa de la planta, igual que desde el computador.
  */
-const VERSION = '1.1.2';
+const VERSION = '1.2.0';
 const CFG = window.JETCONTROL || {};
 const sb = window.supabase.createClient(CFG.url, CFG.anonKey, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'jetcontrol-movil-auth' },
@@ -333,13 +333,13 @@ function alertsOnlyList(p) {
 function renderLogin(err = '') {
   $('#tabs').classList.add('hidden');
   $('#app').innerHTML = `<div class="login">
-    <div class="login-brand"><img src="icons/icon-180.png" alt=""><h1>JetControl</h1><p>Sus impresoras, en cualquier lugar.</p><div class="lime"></div></div>
+    <div class="login-brand"><img src="icons/icon-180.png" alt=""><h1>1L Connect</h1><p>Sus impresoras, en cualquier lugar.</p><div class="lime"></div></div>
     <form class="login-form" id="loginForm" novalidate>
       <label class="field"><span>Correo</span><input name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="off" required></label>
       <label class="field"><span>Contraseña</span><input name="password" type="password" autocomplete="current-password" required></label>
       ${err ? `<div class="form-error" role="alert">${esc(err)}</div>` : ''}
       <button class="btn primary wide" style="width:100%" type="submit">Iniciar sesión</button>
-      <p class="fine">El mismo usuario de la app JetControl del computador.</p>
+      <p class="fine">El mismo usuario de la app 1L Connect del computador.</p>
     </form></div>`;
   $('#loginForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -455,7 +455,7 @@ function viewCuenta() {
   const me = S.me || {};
   const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   const pushText = !CFG.vapidPublicKey ? 'Pronto disponible'
-    : !('PushManager' in window) ? (standalone ? 'Este iPhone no permite avisos (requiere iOS 16.4 o posterior)' : 'Agregue JetControl a la pantalla de inicio primero')
+    : !('PushManager' in window) ? (standalone ? 'Este iPhone no permite avisos (requiere iOS 16.4 o posterior)' : 'Agregue 1L Connect a la pantalla de inicio primero')
       : S.push === 'on' ? 'Activados' : S.push === 'denied' ? 'Bloqueados en Ajustes del iPhone' : 'Desactivados';
   return `<div class="screen"><div class="topbar"></div>
     <h1 class="large-title">Cuenta</h1>
@@ -469,10 +469,10 @@ function viewCuenta() {
       <button class="row" data-act="push" ${CFG.vapidPublicKey ? '' : 'disabled'}><span class="k">Alarmas y desconexiones<small>${esc(pushText)}</small></span>${CFG.vapidPublicKey ? I.chev : ''}</button>
     </div>
     ${!standalone ? `<div class="section-title">Instalar en el iPhone</div>
-    <div class="rows"><div class="row"><span class="k">En Safari toque <b>Compartir</b> y luego <b>Agregar a pantalla de inicio</b>.<small>Así JetControl se abre como una app y puede recibir avisos.</small></span></div></div>` : ''}
+    <div class="rows"><div class="row"><span class="k">En Safari toque <b>Compartir</b> y luego <b>Agregar a pantalla de inicio</b>.<small>Así 1L Connect se abre como una app y puede recibir avisos.</small></span></div></div>` : ''}
     <div class="section-title">Sesión</div>
     <div class="rows"><button class="row" data-act="logout"><span class="k" style="color:var(--stop)">Cerrar sesión</span></button></div>
-    <div class="updated">JetControl móvil ${VERSION}</div>
+    <div class="updated">1L Connect móvil ${VERSION}</div>
   </div>`;
 }
 
@@ -729,7 +729,7 @@ async function pushState() {
 }
 async function togglePush() {
   if (!CFG.vapidPublicKey) return;
-  if (!('PushManager' in window)) return toast('Agregue JetControl a la pantalla de inicio para recibir avisos', 'err');
+  if (!('PushManager' in window)) return toast('Agregue 1L Connect a la pantalla de inicio para recibir avisos', 'err');
   const reg = await navigator.serviceWorker.ready;
   const cur = await reg.pushManager.getSubscription();
   if (cur) {
@@ -738,7 +738,7 @@ async function togglePush() {
     await cur.unsubscribe(); S.push = 'off'; render(); return toast('Avisos desactivados');
   }
   const perm = await Notification.requestPermission();
-  if (perm !== 'granted') { S.push = perm === 'denied' ? 'denied' : 'off'; render(); return toast('Sin permiso para avisos: actívelo en Ajustes › Notificaciones › JetControl', 'err'); }
+  if (perm !== 'granted') { S.push = perm === 'denied' ? 'denied' : 'off'; render(); return toast('Sin permiso para avisos: actívelo en Ajustes › Notificaciones › 1L Connect', 'err'); }
   try {
     const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(CFG.vapidPublicKey) });
     const j = sub.toJSON();

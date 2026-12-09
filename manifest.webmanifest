@@ -1,6 +1,6 @@
 {
-  "name": "JetControl",
-  "short_name": "JetControl",
+  "name": "1L Connect",
+  "short_name": "1L Connect",
   "description": "Estado, alarmas y órdenes de las impresoras de sus plantas",
   "lang": "es",
   "start_url": "./",

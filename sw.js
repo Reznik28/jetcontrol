@@ -1,6 +1,6 @@
 'use strict';
 /* JetControl móvil: guarda la app para abrir sin conexión y muestra los avisos push. Los datos siempre vienen de la nube. */
-const CACHE = 'jetcontrol-movil-1.1.2';
+const CACHE = 'jetcontrol-movil-1.2.0';
 const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'config.js', 'supabase.js', 'qr.js', 'escritorio.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -22,7 +22,7 @@ self.addEventListener('fetch', (e) => {
 self.addEventListener('push', (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data ? e.data.text() : '' }; }
-  e.waitUntil(self.registration.showNotification(d.title || 'JetControl', {
+  e.waitUntil(self.registration.showNotification(d.title || '1L Connect', {
     body: d.body || '', tag: d.tag || undefined, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png',
     data: { printer: d.printer_id || null },
   }));
