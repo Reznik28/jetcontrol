@@ -4,7 +4,7 @@
  * Usa la misma nube que la app de escritorio. Lo que cada usuario ve u opera lo decide la base (RLS);
  * las órdenes pasan por la placa de la planta, igual que desde el computador.
  */
-const VERSION = '1.1.1';
+const VERSION = '1.1.2';
 const CFG = window.JETCONTROL || {};
 const sb = window.supabase.createClient(CFG.url, CFG.anonKey, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'jetcontrol-movil-auth' },
@@ -139,7 +139,9 @@ function stateText(p, x) {
 /** Código de la alarma activa (los datos técnicos solo llegan al personal propio). */
 function alarmErr(x) {
   const l = x.live; const t = x.tech;
-  if (!l?.alarm || !liveFresh(t)) return null;
+  if (!l?.alarm) return null;
+  // clientes (o sin datos técnicos al día): el código que la nube copia al estado en vivo
+  if (!liveFresh(t)) return l.alarm_code != null ? { code: l.alarm_code, source: l.alarm_source || null, severity: l.alarm } : null;
   const err = t.error;
   if (!err || err.active === false || (err.severity && err.severity !== l.alarm)) return null;
   return err;
