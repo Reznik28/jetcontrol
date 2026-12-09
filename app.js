@@ -4,7 +4,7 @@
  * Usa la misma nube que la app de escritorio. Lo que cada usuario ve u opera lo decide la base (RLS);
  * las órdenes pasan por la placa de la planta, igual que desde el computador.
  */
-const VERSION = '1.1.0';
+const VERSION = '1.1.1';
 const CFG = window.JETCONTROL || {};
 const sb = window.supabase.createClient(CFG.url, CFG.anonKey, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'jetcontrol-movil-auth' },
@@ -623,7 +623,7 @@ const ACT = {
   retry: async () => { await loadDetail(); render(); },
   logout: async () => {
     if (!confirm('¿Cerrar la sesión en este teléfono?')) return;
-    await unsubscribe(); await sb.auth.signOut().catch(() => {});
+    await unsubscribe(); await sb.auth.signOut({ scope: 'local' }).catch(() => {});
     Object.assign(S, { me: null, fleet: null, sel: null, detail: null, tab: 'equipos' });
     renderLogin();
   },
@@ -756,7 +756,7 @@ async function refresh() {
 async function afterLogin() {
   try { await loadMe(); } catch { return renderLogin('No se pudo cargar su usuario. Intente de nuevo.'); }
   if (!S.me) return renderLogin();
-  if (S.me.role === 'gateway') { await sb.auth.signOut(); return renderLogin('Ese usuario es de una placa: use su usuario personal'); }
+  if (S.me.role === 'gateway') { await sb.auth.signOut({ scope: 'local' }); return renderLogin('Ese usuario es de una placa: use su usuario personal'); }
   history.replaceState({ tab: S.tab, sel: null }, '');
   render();
   loadErrTexts().then(scheduleRender);
