@@ -4,7 +4,7 @@
  * Usa la misma nube que la app de escritorio. Lo que cada usuario ve u opera lo decide la base (RLS);
  * las órdenes pasan por la placa de la planta, igual que desde el computador.
  */
-const VERSION = '1.2.0';
+const VERSION = '1.2.1';
 const CFG = window.JETCONTROL || {};
 const sb = window.supabase.createClient(CFG.url, CFG.anonKey, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'jetcontrol-movil-auth' },
@@ -333,7 +333,7 @@ function alertsOnlyList(p) {
 function renderLogin(err = '') {
   $('#tabs').classList.add('hidden');
   $('#app').innerHTML = `<div class="login">
-    <div class="login-brand"><img src="icons/icon-180.png" alt=""><h1>1L Connect</h1><p>Sus impresoras, en cualquier lugar.</p><div class="lime"></div></div>
+    <div class="login-brand"><img class="login-art" src="arte-inicio.svg" alt="" aria-hidden="true"><img class="login-icon" src="icons/icon-180.png" alt=""><h1>1L Connect</h1><p>Sus impresoras, en cualquier lugar.</p><div class="lime"></div></div>
     <form class="login-form" id="loginForm" novalidate>
       <label class="field"><span>Correo</span><input name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="off" required></label>
       <label class="field"><span>Contraseña</span><input name="password" type="password" autocomplete="current-password" required></label>
